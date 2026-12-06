@@ -44,7 +44,14 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           ALERT_TO:  ${{ secrets.ALERT_TO }}
-        run: python watcher.py --health --alert-on-first-run
+        run: |
+          if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASS" ] || [ -z "$ALERT_TO" ]; then
+            echo "::error::Missing secret(s). Add SMTP_USER, SMTP_PASS and ALERT_TO under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          EXTRA=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then EXTRA="--always-email"; fi
+          python watcher.py --health --alert-on-first-run $EXTRA
 
       - name: Save list of jobs already seen
         if: always()
