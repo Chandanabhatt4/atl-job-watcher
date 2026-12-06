@@ -2,11 +2,11 @@ name: Hourly job watch
 
 on:
   schedule:
-    - cron: "7 * * * *"      # every hour at :07 (UTC)
+    - cron: "7 * * * *"      # every hour at :07 (UTC); GitHub may start it a few minutes late
   workflow_dispatch:          # "Run workflow" button in the Actions tab
 
 permissions:
-  contents: write             # lets the run save seen_jobs.json back to the repo
+  contents: write             # only used by the weekly keep-alive step
 
 concurrency:
   group: job-watch
@@ -18,10 +18,25 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+
       - run: pip install -r requirements.txt
+
+      # The list of jobs already emailed is kept in GitHub's private Actions cache,
+      # not committed to the repo, so nothing about your search shows in a public repo.
+      - name: Restore list of jobs already seen
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            seen_jobs.json
+            new_jobs_log.csv
+          key: job-state-${{ github.run_id }}
+          restore-keys: job-state-
+
       - name: Check career pages and email new jobs
         env:
           SMTP_HOST: smtp.gmail.com
@@ -30,12 +45,25 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           ALERT_TO:  ${{ secrets.ALERT_TO }}
         run: python watcher.py --health --alert-on-first-run
-      - name: Save what has been seen
+
+      - name: Save list of jobs already seen
         if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            seen_jobs.json
+            new_jobs_log.csv
+          key: job-state-${{ github.run_id }}
+
+      # GitHub pauses scheduled workflows in repos with no activity for 60 days.
+      # Once a week this commits a one-line timestamp so the hourly schedule never pauses.
+      - name: Weekly keep-alive
+        if: github.event_name == 'schedule'
         run: |
-          git config user.name  "job-watcher"
-          git config user.email "job-watcher@users.noreply.github.com"
-          git add seen_jobs.json new_jobs_log.csv 2>/dev/null || true
-          git diff --cached --quiet || git commit -m "Update seen jobs [skip ci]"
-          git pull --rebase --autostash || true
-          git push
+          if [ "$(date -u +%u)" = "1" ] && [ "$(date -u +%H)" = "12" ]; then
+            date -u +"%Y-%m-%dT%H:%MZ" > .keepalive
+            git config user.name  "job-watcher"
+            git config user.email "job-watcher@users.noreply.github.com"
+            git add .keepalive
+            git commit -m "Keep-alive [skip ci]" && git push || true
+          fi
