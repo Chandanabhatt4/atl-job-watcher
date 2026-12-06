@@ -1,0 +1,48 @@
+{
+  "role_patterns": [
+    "\\bdata\\s+analyst\\b",
+    "\\bpower\\s*bi\\b.*\\b(analyst|developer)\\b",
+    "\\b(analyst|developer)\\b.*\\bpower\\s*bi\\b",
+    "\\b(business\\s+intelligence|bi)\\b.*\\b(analyst|developer)\\b",
+    "\\b(analyst|developer)\\b.*\\b(business\\s+intelligence|bi)\\b"
+  ],
+  "exclude_keywords": [
+    "intern",
+    "internship",
+    "director",
+    "vice president",
+    "vp,",
+    "head of",
+    "principal"
+  ],
+  "location_keywords": [
+    "atlanta",
+    "alpharetta",
+    "sandy springs",
+    "dunwoody",
+    "marietta",
+    "smyrna",
+    "roswell",
+    "duluth",
+    "johns creek",
+    "norcross",
+    "kennesaw",
+    "peachtree",
+    "decatur",
+    "tucker",
+    "lawrenceville",
+    "college park",
+    "brookhaven",
+    "suwanee",
+    "doraville",
+    "remote",
+    "georgia",
+    ", ga",
+    "united states",
+    "usa",
+    "us-"
+  ],
+  "request_delay_seconds": 1.0,
+  "max_workers": 8,
+  "max_jobs_per_email": 150
+}
