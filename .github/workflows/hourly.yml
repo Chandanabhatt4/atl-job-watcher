@@ -1,0 +1,41 @@
+name: Hourly job watch
+
+on:
+  schedule:
+    - cron: "7 * * * *"      # every hour at :07 (UTC)
+  workflow_dispatch:          # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write             # lets the run save seen_jobs.json back to the repo
+
+concurrency:
+  group: job-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Check career pages and email new jobs
+        env:
+          SMTP_HOST: smtp.gmail.com
+          SMTP_PORT: "587"
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_TO:  ${{ secrets.ALERT_TO }}
+        run: python watcher.py --health --alert-on-first-run
+      - name: Save what has been seen
+        if: always()
+        run: |
+          git config user.name  "job-watcher"
+          git config user.email "job-watcher@users.noreply.github.com"
+          git add seen_jobs.json new_jobs_log.csv 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Update seen jobs [skip ci]"
+          git pull --rebase --autostash || true
+          git push
