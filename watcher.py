@@ -535,15 +535,24 @@ def log_jobs(jobs: list[Job]) -> None:
             w.writerow([now, j.company, j.title, j.location, j.salary, j.sponsorship, j.everify, j.posted, j.url])
 
 
-def send_email(jobs: list[Job]) -> None:
-    text_body, html_body = render_email(jobs)
+def send_email(jobs: list[Job], summary: str = "") -> None:
+    if jobs:
+        text_body, html_body = render_email(jobs)
+        subject = f"{len(jobs)} new Atlanta Data/BI job(s): " + ", ".join(sorted({j.company for j in jobs}))[:120]
+    else:
+        text_body = "No new matching jobs this run. Email delivery is working."
+        html_body = f"<p style='font-family:Arial,sans-serif'>{text_body}</p>"
+        subject = "Job watcher test run: email is working"
+    if summary:
+        text_body += "\n\n" + summary
+        html_body += f"<pre style='font-size:12px;color:#555'>{htmllib.escape(summary)}</pre>"
     print(text_body)
     host, to = os.getenv("SMTP_HOST"), os.getenv("ALERT_TO")
     if not (host and to):
         print("(SMTP not configured; not emailing)")
         return
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"{len(jobs)} new Atlanta Data/BI job(s): " + ", ".join(sorted({j.company for j in jobs}))[:120]
+    msg["Subject"] = subject
     msg["From"] = os.getenv("SMTP_USER", to)
     msg["To"] = to
     msg.attach(MIMEText(text_body, "plain"))
@@ -570,7 +579,7 @@ def check_company(row: dict, cfg: dict) -> tuple[dict, list[Job] | None, str]:
     return row, jobs, ""
 
 
-def run(only: set[str] | None, health: bool, alert_on_first_run: bool) -> int:
+def run(only: set[str] | None, health: bool, alert_on_first_run: bool, always_email: bool = False) -> int:
     cfg = load_config()
     state = load_state()
     rows = [r for r in load_companies(only) if r["watch_method"].strip() != "none"]
@@ -605,9 +614,17 @@ def run(only: set[str] | None, health: bool, alert_on_first_run: bool) -> int:
         new_jobs = list(pool.map(lambda jr: enrich(*jr), fresh))
 
     save_state(state)
+    errors = sum(1 for _, st in report if st.startswith("ERROR"))
+    empty = sum(1 for _, st in report if "0 found" in st)
+    matched = sum(int(m.group(1)) for _, st in report if (m := re.search(r"(\d+) match", st)))
+    summary = (f"Run summary: {len(rows)} companies checked, {matched} matching job(s) open, "
+               f"{len(new_jobs)} new, {errors} sites errored, {empty} sites showed no job links.")
+    print(summary)
     if new_jobs:
         log_jobs(new_jobs)
-        send_email(new_jobs)
+        send_email(new_jobs, summary if always_email else "")
+    elif always_email:
+        send_email([], summary)
     else:
         print("No new matching jobs this run.")
     if health:
@@ -623,6 +640,8 @@ if __name__ == "__main__":
     ap.add_argument("--health", action="store_true", help="print per-company status")
     ap.add_argument("--alert-on-first-run", action="store_true",
                     help="the first time a company is checked, email its current matches instead of silently recording them")
+    ap.add_argument("--always-email", action="store_true",
+                    help="send an email even when nothing is new (used for manual test runs)")
     a = ap.parse_args()
     only = {s.strip().lower() for s in a.only.split(",")} if a.only else None
-    sys.exit(run(only, a.health, a.alert_on_first_run))
+    sys.exit(run(only, a.health, a.alert_on_first_run, a.always_email))
